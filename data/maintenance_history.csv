@@ -1,0 +1,5 @@
+incident_id,asset_id,date,description,action_taken,outcome,evidence_ref
+INC-001,P-101,2025-03-12,Mechanical seal leak at pump discharge side,Replaced mechanical seal,Leak recurred after 3 weeks; root cause was bearing misalignment,WO-2025-0312
+INC-002,P-101,2025-09-04,Mechanical seal leak with elevated vibration,Replaced mechanical seal and realigned shaft,Stable for 14 months,WO-2025-0904
+INC-003,P-102,2024-11-20,Seal leak during standby run,Replaced mechanical seal,Unknown,WO-2024-1120
+INC-004,P-101,2026-02-18,High vibration alarm on drive end bearing,Bearing lubrication and inspection,Vibration reduced but bearing wear noted,WO-2026-0218

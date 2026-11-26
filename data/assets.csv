@@ -1,0 +1,4 @@
+asset_id,asset_type,location,criticality,status
+P-101,centrifugal_pump,Unit A - Crude Transfer,High,Running
+P-102,centrifugal_pump,Unit A - Crude Transfer (standby),Medium,Standby
+C-201,compressor,Unit B - Gas Compression,High,Running
