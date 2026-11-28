@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+decisions_log.jsonl
+.env
+*.key
+.venv/

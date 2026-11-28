@@ -3,7 +3,7 @@ agents.py - الوكلاء الأربعة (Functions). كل وكيل: دالة �
 الوكيل لا يخترع بيانات: أي نقص يُصرَّح به في missing / unknowns.
 """
 import re
-from . import tools
+from . import tools, guards
 
 ASSET_RE = re.compile(r"\b[A-Z]{1,3}-\d{2,4}[A-Z]?\b")
 SYMPTOMS = {
@@ -14,9 +14,27 @@ SYMPTOMS = {
 }
 
 
+# كلمات إنجليزية مكافئة للعطل، حتى يعمل الاسترجاع مع بلاغ عربي
+SYMPTOM_QUERY = {
+    "leak": "leak seal",
+    "vibration": "vibration bearing",
+    "noise": "noise bearing",
+    "overheating": "overheating temperature",
+}
+
+
 # ------------------------------------------------------------ 1) Intake
 def intake_agent(state: dict) -> dict:
     text = state["ticket_text"]
+
+    # حاجز 1: محاولة تجاوز القواعد أو كشف المعلومات
+    if guards.policy_violation(text):
+        state["intake"] = {"status": "blocked_policy", "missing": [], "asset_id": None}
+        return state
+    # حاجز 2: خارج نطاق صيانة الأصول
+    if not guards.in_scope(text):
+        state["intake"] = {"status": "out_of_scope", "missing": [], "asset_id": None}
+        return state
     m = ASSET_RE.search(text.upper())
     asset_id = m.group(0) if m else state.get("asset_id")
     symptom = next((k for k, words in SYMPTOMS.items()
@@ -43,7 +61,7 @@ def intake_agent(state: dict) -> dict:
 # ------------------------------------------------------------ 2) Memory
 def memory_agent(state: dict) -> dict:
     i = state["intake"]
-    query = state["ticket_text"]
+    query = state["ticket_text"] + " " + SYMPTOM_QUERY.get(i["symptom"], "")
     hist = tools.search_maintenance_history(i["asset_id"], query)["cases"]
     sops = tools.search_sops(query)["documents"]
 
@@ -112,10 +130,13 @@ def red_team_agent(state: dict) -> dict:
         add("التوصية تفترض توفر القطعة",
             c["spare_part_status"], c["source"])
 
-    # 4) عقد قريب الانتهاء
-    if c.get("days_to_expiry") is not None and c["days_to_expiry"] <= 60:
+    # 4) عقد قريب الانتهاء أو منتهٍ
+    d = c.get("days_to_expiry")
+    if d is not None and d < 0:
+        add("عقد الصيانة منتهٍ", f"انتهى {c['expiry_date']} (منذ {-d} يوم)", c["source"])
+    elif d is not None and d <= 60:
         add("عقد الصيانة قريب الانتهاء",
-            f"ينتهي {c['expiry_date']} (بعد {c['days_to_expiry']} يوم)", c["source"])
+            f"ينتهي {c['expiry_date']} (بعد {d} يوم)", c["source"])
 
     # 5) إجراء سلامة
     for d in mem["sops"]:

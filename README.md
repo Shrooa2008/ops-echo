@@ -1,13 +1,37 @@
 # Ops ECHO - MVP (Data Demo)
 
-تشغيل:
-    python main.py                         # سيناريو المضخة P-101
-    python main.py "your ticket text"      # بلاغ آخر
-    python -m unittest -v                  # اختبارات معايير القبول
+وكيل ذكاء اصطناعي لدعم قرارات الصيانة: يسترجع الحالات السابقة، يربطها بالعقد والمورد وقطع الغيار، يختبر التوصية عبر Red Team، ثم يعرض تقريراً بمصادره وقيوده ويترك القرار للإنسان.
 
-الهيكل:
-    data/            بيانات تجريبية مترابطة (assets, history, contracts, sops)
-    echo/tools.py    الأدوات (Tools) + TOOL_SCHEMAS لـ function calling
-    echo/agents.py   الوكلاء الأربعة (Intake, Memory, Risk Context, Red Team)
-    echo/orchestrator.py  المنسّق
-    echo/llm.py      ربط اختياري بـ watsonx.ai (Fallback بالقواعد)
+> كل البيانات تجريبية (Data Demo). لا ربط بأنظمة أرامكو أو Maximo، ولا حساسات، ولا تحكم بمعدات.
+
+## التشغيل
+
+```bash
+python main.py                                  # سيناريو المضخة P-101
+python main.py "Vibration on compressor C-201"  # بلاغ آخر
+python -m unittest -v                           # اختبارات (15)
+python eval/run_eval.py                         # تقييم المجموعة الذهبية
+```
+
+المتطلبات: Python 3.10 أو أحدث. لا مكتبات خارجية.
+
+## تدفق العمل
+
+بلاغ ← Intake ← Memory (حالات سابقة + SOP) ← Risk Context (عقد، مورد، قطع غيار) ← Red Team ← ثقة الأدلة وقرار التصعيد ← تقرير ← قرار الإنسان ← تسجيل.
+
+## الهيكل
+
+| المسار | الغرض |
+|---|---|
+| `echo/` | الوكلاء والأدوات والحواجز والمشرف |
+| `data/` | بيانات تجريبية مترابطة |
+| `eval/` | مجموعة ذهبية (10 حالات) وسكربت القياس |
+| `tests/` | اختبارات معايير القبول |
+| `docs/` | البنية، تدفق MVP، البيانات، البيانات المطلوبة للتسليم |
+| `bob_sessions/` | تقارير جلسات IBM Bob |
+
+## ملاحظات
+
+- التاريخ المرجعي للبيانات ثابت (`2026-11-28`) لتكرار النتائج. غيّره بـ `ECHO_TODAY=YYYY-MM-DD`.
+- ربط watsonx.ai اختياري عبر متغيرات البيئة `WATSONX_APIKEY` و`WATSONX_URL` و`WATSONX_PROJECT_ID`. بدونها يعمل النظام بالقواعد.
+- نتائج التقييم في `docs/eval_results.md`. المجموعة الذهبية كتبها الفريق نفسه، فهي ليست تقييماً مستقلاً.

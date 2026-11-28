@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+decisions_log.jsonl
+.env
+*.key
+.venv/
+# لا تُظهر الأسرار أو البيانات الحساسة لـ Bob
+secrets/
+*.pem

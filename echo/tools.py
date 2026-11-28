@@ -6,9 +6,13 @@ tools.py - الأدوات (Tools) التي تستدعيها الوكلاء.
 """
 import csv
 import json
+import os
 import re
 from datetime import date, datetime
 from pathlib import Path
+
+# تاريخ مرجعي ثابت للبيانات التجريبية (يجعل النتائج قابلة للتكرار). غيّره بمتغير ECHO_TODAY=YYYY-MM-DD
+REFERENCE_DATE = datetime.strptime(os.getenv("ECHO_TODAY", "2026-11-28"), "%Y-%m-%d").date()
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LOG_FILE = Path(__file__).resolve().parent.parent / "decisions_log.jsonl"
@@ -84,7 +88,7 @@ def get_contract_supplier(asset_id: str, today: date | None = None) -> dict:
     يرجع العقد والمورد وقطع الغيار. إذا الحقول فاضية يقول available=False
     ولا يستنتج شيء (معيار القبول: لا نخترع تاريخ انتهاء).
     """
-    today = today or date.today()
+    today = today or REFERENCE_DATE
     for r in _read_csv("contracts_suppliers.csv"):
         if r["asset_id"].upper() == asset_id.upper():
             expiry = r["expiry_date"].strip()
@@ -125,7 +129,10 @@ def assess_risk(asset: dict, history: list, contract: dict) -> dict:
         unknowns.append("بيانات العقد/المورد غير متاحة")
     else:
         d = contract.get("days_to_expiry")
-        if d is not None and d <= 60:
+        if d is not None and d < 0:
+            points += 1
+            factors.append(f"عقد الصيانة منتهٍ منذ {-d} يوم")
+        elif d is not None and d <= 60:
             points += 1
             factors.append(f"عقد الصيانة ينتهي خلال {d} يوم")
         if contract.get("delay_history"):
