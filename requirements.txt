@@ -1,0 +1,3 @@
+streamlit
+# Optional — only needed if WATSONX_APIKEY / WATSONX_URL / WATSONX_PROJECT_ID are set
+ibm-watsonx-ai
