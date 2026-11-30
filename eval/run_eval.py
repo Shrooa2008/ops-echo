@@ -40,6 +40,8 @@ def check(rep, exp):
         fails.append("unknown_data")
     if exp.get("caution_case") and not any(c["incident_id"] == exp["caution_case"] and c["caution"] for c in cases):
         fails.append("caution")
+    if "revised_min_steps" in exp and len(rep.get("revised_recommendation", {}).get("steps", [])) < exp["revised_min_steps"]:
+        fails.append("revised_steps")
     if exp.get("missing_contains") and exp["missing_contains"] not in rep.get("missing_fields", []):
         fails.append("missing_fields")
     return fails
@@ -52,6 +54,7 @@ def cited(rep):
     ok = all(c.get("source") for c in rep["past_cases"])
     ok &= all(s.get("source") for s in rep["sops"])
     ok &= all(o.get("source") for o in rep["red_team"])  # إما مصدر أو insufficient evidence
+    ok &= all(st.get("source") for st in rep["revised_recommendation"]["steps"])
     return bool(ok)
 
 
@@ -64,9 +67,8 @@ def main():
         c, ci = not fails, cited(rep)
         correct += c
         cite_ok += ci
-        if g["expect"].get("escalation"):
-            esc_total += 1
-            esc_ok += bool(rep["escalation"]["required"])
+        esc_total += 1  # التصعيد المتوقع (نعم/لا) يجب أن يطابق السلوك، فلا نصعّد زيادة ولا نقصاً
+        esc_ok += bool(rep["escalation"]["required"]) == bool(g["expect"].get("escalation"))
         max_t = max(max_t, rep["elapsed_seconds"])
         rows.append((g["id"], g["type"], rep["status"], "✔" if c else "✘ " + "،".join(fails),
                      "✔" if ci else "✘", rep["elapsed_seconds"]))

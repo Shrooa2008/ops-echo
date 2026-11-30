@@ -38,6 +38,7 @@ def run_case(ticket_text: str, asset_id: str | None = None) -> dict:
         agents.memory_agent(state)
         agents.risk_context_agent(state)
         agents.red_team_agent(state)
+        agents.revise_recommendation(state)
         r = state["risk"]
         conf = assess_confidence(state["intake"], state["memory"], r["contract"])
         esc = decide_escalation(conf, state["red_team"]["objections"])
@@ -55,6 +56,7 @@ def run_case(ticket_text: str, asset_id: str | None = None) -> dict:
             "unknown_data": r["unknowns"],
             "initial_recommendation": state["recommendation"],
             "red_team": state["red_team"]["objections"],
+            "revised_recommendation": state["revised"],
             "confidence": conf,
             "escalation": esc,
             "human_options": ["accept", "modify", "reject", "need_info"],

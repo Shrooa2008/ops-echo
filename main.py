@@ -47,6 +47,12 @@ def show(state):
     for o in rep["red_team"]:
         print(f" [{o['type']}] {o['title']}\n    {o['detail']}  (المصدر: {o['source']})")
 
+    rv = rep["revised_recommendation"]
+    print("\n-- التوصية المعدّلة (تنتظر موافقتك) --")
+    print(" ", rv["summary"])
+    for n, st in enumerate(rv["steps"], 1):
+        print(f"  {n}. {st['action']}\n     السبب: {st['because']}  (المصدر: {st['source']})")
+
     cf = rep["confidence"]
     print(f"\n-- ثقة الأدلة: {cf['found']}/{cf['total']} ({cf['level']}) | العتبة {cf['threshold']}")
     for it in cf["items"]:
