@@ -46,7 +46,10 @@ def decide_escalation(confidence: dict, objections: list) -> dict:
         reasons.append(f"ثقة الأدلة {confidence['found']}/{confidence['total']} أقل من العتبة")
         to.add("مهندس الموثوقية")
     for o in objections:
-        if o["type"] == "needs_verification" and "السائل" in o["title"]:
+        if o.get("code") == "hse_required":
+            reasons.append("السائل هيدروكربوني: يلزم إبلاغ HSE قبل أي عمل")
+            to.add("مسؤول السلامة HSE")
+        elif o.get("code") == "fluid_unknown":
             reasons.append("يلزم تحقق السلامة (نوع السائل) قبل أي عمل")
             to.add("مسؤول السلامة HSE")
     return {"required": bool(reasons), "reasons": reasons, "to": sorted(to)}

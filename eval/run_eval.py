@@ -30,6 +30,8 @@ def check(rep, exp):
     for cid in exp.get("case_ids", []):
         if cid not in [c["incident_id"] for c in cases]:
             fails.append(f"case {cid}")
+    if "max_objections" in exp and len(rep.get("red_team", [])) > exp["max_objections"]:
+        fails.append("objections")
     if exp.get("risk") and rep.get("risk_level") != exp["risk"]:
         fails.append("risk")
     if exp.get("sop") and exp["sop"] not in [s["id"] for s in rep.get("sops", [])]:

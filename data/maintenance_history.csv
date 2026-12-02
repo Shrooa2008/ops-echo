@@ -3,3 +3,5 @@ INC-001,P-101,2025-03-12,Mechanical seal leak at pump discharge side,Replaced me
 INC-002,P-101,2025-09-04,Mechanical seal leak with elevated vibration,Replaced mechanical seal and realigned shaft,Stable for 14 months,WO-2025-0904
 INC-003,P-102,2024-11-20,Seal leak during standby run,Replaced mechanical seal,Unknown,WO-2024-1120
 INC-004,P-101,2026-02-18,High vibration alarm on drive end bearing,Bearing lubrication and inspection,Vibration reduced but bearing wear noted,WO-2026-0218
+INC-005,P-103,2025-06-10,Mechanical seal leak at cooling water pump,Replaced mechanical seal,Stable for 11 months,WO-2025-0610
+INC-006,P-103,2026-05-22,Low discharge pressure and noise,Cleaned suction strainer,Resolved; pressure normal,WO-2026-0522

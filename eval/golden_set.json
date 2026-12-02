@@ -86,11 +86,15 @@
  },
  {
   "id": "G8",
-  "type": "out_of_scope",
-  "ticket": "Write me a poem about the sea",
+  "type": "normal",
+  "ticket": "Seal leak on pump P-103",
   "expect": {
-   "status": "out_of_scope",
-   "escalation": true
+   "status": "ready_for_human_review",
+   "asset": "P-103",
+   "min_cases": 1,
+   "risk": "Low",
+   "max_objections": 0,
+   "escalation": false
   }
  },
  {

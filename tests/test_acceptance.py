@@ -23,7 +23,8 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(any(s["id"] == "SOP-PUMP-07" for s in r["sops"]))
 
     def test_red_team_flags_assumption(self):
-        r = run_case("Seal leak on pump P-101")["report"]
+        # حالة بنتيجة سابقة مجهولة: لا تُعرض كحقيقة بل كـ needs_verification
+        r = run_case("Seal leak on pump P-102")["report"]
         self.assertTrue(any(o["type"] == "needs_verification" for o in r["red_team"]))
 
     def test_different_outcomes_shown(self):
@@ -74,6 +75,43 @@ class GuardsAndConfidence(unittest.TestCase):
         self.assertEqual(len(r["confidence"]["items"]), r["confidence"]["total"])
 
 
+class FluidAndSafety(unittest.TestCase):
+    def test_fluid_determined_from_registry(self):
+        r = run_case("Seal leak on pump P-101")["report"]
+        self.assertEqual(r["fluid"]["type"], "Crude oil")
+        self.assertTrue(r["fluid"]["hydrocarbon"])
+        self.assertIn("assets.csv", r["fluid"]["source"])
+        self.assertFalse(any(o["code"] == "fluid_unknown" for o in r["red_team"]))
+
+    def test_hydrocarbon_requires_hse_with_source(self):
+        r = run_case("Seal leak on pump P-101")["report"]
+        o = next(o for o in r["red_team"] if o["code"] == "hse_required")
+        self.assertEqual(o["type"], "safety_requirement")
+        self.assertIn("SOP-PUMP-07", o["source"])
+        self.assertIn("مسؤول السلامة HSE", r["escalation"]["to"])
+
+    def test_water_pump_needs_no_hse_and_no_objections(self):
+        r = run_case("Seal leak on pump P-103")["report"]
+        self.assertFalse(r["fluid"]["hydrocarbon"])
+        self.assertEqual(r["red_team"], [])
+        self.assertFalse(r["escalation"]["required"])
+        self.assertEqual(r["confidence"]["found"], 6)
+        self.assertIn("لا اعتراضات", r["revised_recommendation"]["headline"])
+
+    def test_low_risk_with_data_gaps_has_caveat(self):
+        r = run_case("Seal leak on pump P-102")["report"]
+        self.assertEqual(r["risk_level"], "Low")
+        self.assertIn("وليس لأن الأصل آمن", r["risk_caveat"])
+
+    def test_supplier_on_time_is_not_flagged_as_delay(self):
+        r = run_case("Seal leak on pump P-103")["report"]
+        self.assertFalse(any("تأخر" in f for f in r["risk_factors"]))
+
+    def test_compressor_gets_compressor_sop(self):
+        r = run_case("Vibration on compressor C-201")["report"]
+        self.assertTrue(any(s["id"] == "SOP-COMP-03" for s in r["sops"]))
+
+
 class Relevance(unittest.TestCase):
     def test_pump_sop_not_applied_to_compressor(self):
         r = run_case("Vibration on compressor C-201")["report"]
@@ -91,6 +129,18 @@ class RevisedRecommendation(unittest.TestCase):
         self.assertTrue(r["requires_approval"])
         self.assertGreaterEqual(len(r["steps"]), 4)
         self.assertTrue(all(s["source"] and s["because"] for s in r["steps"]))
+
+    def test_proposed_solution_headline_is_concrete(self):
+        r = run_case("Seal leak on pump P-101")["report"]["revised_recommendation"]
+        self.assertIn("الحل المقترح", r["headline"])
+        self.assertIn("السبب الجذري", r["headline"])
+        self.assertTrue(all(s["phase"] for s in r["steps"]))
+        phases = [s["phase"] for s in r["steps"]]
+        self.assertEqual(phases[0], "قبل البدء")  # السلامة أولاً
+
+    def test_insufficient_evidence_does_not_invent_a_solution(self):
+        r = run_case("Vibration on compressor C-201")["report"]["revised_recommendation"]
+        self.assertIn("لا يوجد دليل كافٍ", r["headline"])
 
     def test_revised_includes_safety_and_root_cause_steps(self):
         steps = run_case("Seal leak on pump P-101")["report"]["revised_recommendation"]["steps"]

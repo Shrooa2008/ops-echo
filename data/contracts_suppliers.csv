@@ -1,3 +1,4 @@
 contract_id,asset_id,supplier_id,expiry_date,delay_history,spare_part_status
 CT-77,P-101,SUP-A,2026-12-15,Avg 18 days late on last 4 seal kit orders,Mechanical seal kit: out of stock; lead time 21 days
 CT-78,P-102,,,,
+CT-79,P-103,SUP-B,2027-06-30,On time on last 5 orders,Mechanical seal kit: in stock (2 units)

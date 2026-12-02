@@ -39,7 +39,7 @@ def intake_agent(state: dict) -> dict:
     asset_id = m.group(0) if m else state.get("asset_id")
     symptom = next((k for k, words in SYMPTOMS.items()
                     if any(w in text.lower() for w in words)), None)
-    fluid_known = any(w in text.lower() for w in ["hydrocarbon", "crude", "water", "gas", "هيدروكربون"])
+    mentioned = any(w in text.lower() for w in ["hydrocarbon", "crude", "water", "gas", "هيدروكربون"])
 
     missing = []
     if not asset_id:
@@ -50,8 +50,15 @@ def intake_agent(state: dict) -> dict:
     if asset_id and not asset["found"]:
         missing.append("asset_not_in_registry")
 
+    # نوع السائل يُحدَّد من سجل الأصول (المصدر الموثوق)، وإلا من نص البلاغ إن ذُكر
+    reg = asset.get("asset") or {}
+    fluid_type = reg.get("fluid_type") or None
+    hydrocarbon = ((reg.get("hydrocarbon") or "").lower() == "yes") if fluid_type else None
+    fluid_known = bool(fluid_type) or mentioned
+
     state["intake"] = {
         "asset_id": asset_id, "symptom": symptom, "fluid_known": fluid_known,
+        "fluid_type": fluid_type, "hydrocarbon": hydrocarbon,
         "asset": asset.get("asset"), "missing": missing,
         "status": "needs_info" if missing else "ok",
     }
@@ -65,8 +72,9 @@ def memory_agent(state: dict) -> dict:
     hist = tools.search_maintenance_history(i["asset_id"], query)["cases"]
     sops = tools.search_sops(query)["documents"]
     atype = (i.get("asset") or {}).get("asset_type", "")
-    # إجراءات المضخات لا تنطبق على أصل ليس مضخة
-    sops = [d for d in sops if not (d["document_id"].startswith("SOP-PUMP") and "pump" not in atype)]
+    kind = next((k for k in ("pump", "compressor") if k in atype), None)
+    # الإجراء ينطبق فقط على نوع الأصل المعني (أو على الجميع)
+    sops = [d for d in sops if d.get("applies_to", "any") in ("any", kind)]
 
     cases = []
     for h in hist:
@@ -89,7 +97,7 @@ def memory_agent(state: dict) -> dict:
 def risk_context_agent(state: dict) -> dict:
     i, mem = state["intake"], state["memory"]
     contract = tools.get_contract_supplier(i["asset_id"])
-    risk = tools.assess_risk(i["asset"], mem["cases"], contract)
+    risk = tools.assess_risk(i["asset"], mem["cases"], contract, i["symptom"])
     state["risk"] = {"contract": contract, **risk}
 
     # التوصية الأولية (مقصودة بسيطة؛ Team Red هو من يختبرها)
@@ -140,16 +148,24 @@ def red_team_agent(state: dict) -> dict:
         add("contract_expiry", "عقد الصيانة قريب الانتهاء",
             f"ينتهي {c['expiry_date']} (بعد {d} يوم)", c["source"])
 
-    # 5) إجراء سلامة
+    # 5) سلامة: السائل محدَّد من سجل الأصول، والإجراء يشترط HSE عند الهيدروكربون
     for doc in mem["sops"]:
-        if doc["document_id"].startswith("SOP-PUMP") and replaces_part and not i["fluid_known"]:
-            add("fluid_unknown", "يلزم التحقق من نوع السائل قبل العمل",
-                "SOP يشترط إبلاغ HSE إذا كان السائل هيدروكربون؛ نوع السائل غير مذكور في البلاغ. راجع مختص السلامة.",
-                doc["source"], kind="needs_verification")
+        if (doc.get("hse_if_hydrocarbon") or "").lower() == "yes" and replaces_part:
+            if i.get("hydrocarbon") is True:
+                add("hse_required", "السائل هيدروكربون: يلزم إبلاغ HSE قبل العمل",
+                    f"سائل الأصل: {i['fluid_type']} (assets.csv). الإجراء {doc['document_id']} يشترط إبلاغ HSE عند الهيدروكربون.",
+                    f"{doc['source']}; assets.csv:{i['asset_id']}", kind="safety_requirement")
+            elif i.get("hydrocarbon") is None:
+                add("fluid_unknown", "يلزم التحقق من نوع السائل قبل العمل",
+                    "الإجراء يشترط إبلاغ HSE إذا كان السائل هيدروكربون؛ نوع السائل غير معروف. راجع مختص السلامة.",
+                    doc["source"], kind="needs_verification")
+            # سائل غير هيدروكربوني: لا يلزم إبلاغ HSE وفق هذا الإجراء
 
     # 6) نتائج غير معروفة / بيانات ناقصة
+    # نتيجة مجهولة تُعد اعتراضاً فقط إذا لا يوجد دليل معروف النتيجة على نفس الأصل
+    has_known_same_asset = any(cs["same_asset"] and cs["outcome_known"] for cs in mem["cases"])
     for case in mem["cases"]:
-        if not case["outcome_known"]:
+        if not case["outcome_known"] and not has_known_same_asset:
             add("unknown_outcome", "حالة مشابهة بنتيجة غير معروفة",
                 f"{case['incident_id']} لا يمكن اعتبارها دليل نجاح", case["source"],
                 kind="needs_verification")
@@ -164,55 +180,101 @@ def red_team_agent(state: dict) -> dict:
     return state
 
 
-# ------------------------------------------------------------ 4b) التوصية المعدّلة
+# ------------------------------------------------------------ 4b) الحل المقترح
 def revise_recommendation(state: dict) -> dict:
     """
-    يحوّل اعتراضات Red Team إلى توصية معدّلة بخطوات، كل خطوة مرتبطة باعتراضها ومصدرها.
-    قواعد حتمية، لا اختراع. القرار النهائي (قبول/رفض) بيد الإنسان.
+    يحوّل اعتراضات Red Team إلى «حل مقترح» واضح: جملة حل + خطة مرحلية (قبل البدء، تشخيص، تنفيذ، تجهيز، بيانات).
+    كل خطوة مرتبطة باعتراضها ومصدرها. قواعد حتمية، لا اختراع. القرار (موافقة/رفض) بيد الإنسان.
     """
     objections = state["red_team"]["objections"]
     mem, c = state["memory"], state["risk"]["contract"]
     by = {o["code"]: o for o in objections}
+    initial = state["recommendation"]
+    rec_l = initial.lower()
+    replaces_part = "seal" in rec_l or "replace" in rec_l
+    root = "repeat_failure" in by or "root_cause" in by
     steps = []
 
-    def step(code, action):
+    def step(phase, code, action, source=None):
         o = by[code]
-        steps.append({"action": action, "because": o["title"], "source": o["source"]})
+        steps.append({"phase": phase, "action": action, "because": o["title"],
+                      "source": source or o["source"]})
 
-    # الأولوية: سلامة ← سبب جذري ← قطع الغيار والعقد ← فجوات البيانات
+    # 1) قبل البدء: السلامة
+    if "hse_required" in by:
+        ft = state["intake"].get("fluid_type")
+        step("قبل البدء", "hse_required",
+             f"السائل ({ft}) هيدروكربوني: أبلغوا HSE قبل بدء العمل، واتبعوا خطوات العزل والأمان في الإجراء المعتمد.")
     if "fluid_unknown" in by:
-        step("fluid_unknown", "أكّدوا نوع السائل قبل أي عمل، وإذا كان هيدروكربوناً أبلغوا HSE أولاً (SOP-PUMP-07 قسم 4.2).")
-    if "repeat_failure" in by or "root_cause" in by:
+        step("قبل البدء", "fluid_unknown",
+             "أكّدوا نوع السائل، وإذا كان هيدروكربوناً أبلغوا HSE قبل بدء العمل.")
+
+    # 2) التشخيص: السبب الجذري
+    realign_case = next((cs for cs in mem["cases"] if cs["same_asset"]
+                         and "realign" in cs["action_taken"].lower() and cs["outcome_known"]), None)
+    if root:
         code = "repeat_failure" if "repeat_failure" in by else "root_cause"
         extra = ""
-        for cs in mem["cases"]:
-            if cs["same_asset"] and "realign" in cs["action_taken"].lower() and cs["outcome_known"]:
-                extra = (f" الحالة {cs['incident_id']} شملت إعادة ضبط المحور وكانت نتيجتها: "
-                         f"{cs['outcome']}. هي حالة مشابهة وليست دليل نجاح مضمون.")
-                break
-        rec_l = state["recommendation"].lower()
-        if "seal" in rec_l or "replace" in rec_l:
-            action = "افحصوا محاذاة المحور وحالة المحمل ومنحنى الاهتزاز قبل (أو مع) أي استبدال، ولا تكتفوا باستبدال الـ seal وحده."
-        else:
-            action = "افحصوا محاذاة المحور وحالة المحمل ومنحنى الاهتزاز، لأن تكرار الأعطال على نفس الأصل يشير غالباً إلى سبب جذري."
-        step(code, action + extra)
+        if realign_case:
+            extra = (f" (الحالة {realign_case['incident_id']} شملت إعادة ضبط المحور ونتيجتها: "
+                     f"{realign_case['outcome']}؛ حالة مشابهة وليست دليل نجاح مضمون)")
+        step("التشخيص", code,
+             "افحصوا محاذاة المحور وحالة المحمل ومنحنى الاهتزاز لتحديد السبب الجذري." + extra)
+
+    # 3) التنفيذ: الإجراء الأصلي بعد معالجة السبب
+    if root and replaces_part:
+        src = (realign_case["source"] if realign_case else by[
+            "repeat_failure" if "repeat_failure" in by else "root_cause"]["source"])
+        step("التنفيذ", "repeat_failure" if "repeat_failure" in by else "root_cause",
+             "استبدلوا الـ seal بعد معالجة السبب الجذري (مثل ضبط المحور إن ثبت الانحراف)، وليس استبدالاً وحده.",
+             source=src)
+
+    # 4) التجهيز: قطع الغيار والعقد
     if "spare_part" in by:
-        step("spare_part", f"ابدؤوا طلب قطعة الغيار الآن ({c.get('spare_part_status')})، وخطّطوا للعمل حسب موعد التوريد.")
+        step("التجهيز", "spare_part",
+             f"ابدؤوا طلب قطعة الغيار الآن ({c.get('spare_part_status')}) وخطّطوا للعمل حسب موعد التوريد.")
     if "contract_expiry" in by:
-        step("contract_expiry", f"راجعوا مع مسؤول العقود تجديد/تمديد العقد قبل انتهائه ({c.get('expiry_date')}) حتى لا يتعطل الطلب أو الدعم.")
+        step("التجهيز", "contract_expiry",
+             f"راجعوا مع مسؤول العقود تجديد/تمديد العقد قبل انتهائه ({c.get('expiry_date')}) حتى لا يتعطل الطلب أو الدعم.")
+
+    # 5) فجوات البيانات
     if "unknown_outcome" in by:
-        step("unknown_outcome", "لا تعتبروا الحالات ذات النتيجة المجهولة دليل نجاح، وتحققوا من نتيجتها إن أمكن.")
+        step("استيفاء البيانات", "unknown_outcome",
+             "لا تعتبروا الحالات ذات النتيجة المجهولة دليل نجاح، وتحققوا من نتيجتها إن أمكن.")
     if "contract_missing" in by:
-        step("contract_missing", "احصلوا على بيانات العقد والمورد وقطع الغيار قبل اعتماد القرار.")
+        step("استيفاء البيانات", "contract_missing",
+             "احصلوا على بيانات العقد والمورد وقطع الغيار قبل اعتماد القرار.")
     if "no_history" in by:
-        step("no_history", "اجمعوا بيانات إضافية عن الأصل (فحص ميداني وسجل التشغيل) قبل اعتماد توصية.")
+        step("استيفاء البيانات", "no_history",
+             "اجمعوا بيانات إضافية عن الأصل (فحص ميداني وسجل التشغيل) قبل اعتماد توصية.")
 
-    initial = state["recommendation"]
-    if steps:
-        summary = (f"لا تنفّذوا التوصية الأولية «{initial}» كما هي. "
-                   f"التوصية المعدّلة: نفّذوها بعد استيفاء الخطوات التالية، وكل خطوة مرتبطة باعتراض ومصدر.")
+    # جملة الحل المقترح
+    if not steps:
+        headline = f"الحل المقترح: {initial}. لا اعتراضات من Red Team."
+    elif root and replaces_part:
+        tail = []
+        if "hse_required" in by:
+            tail.append("إبلاغ HSE (السائل هيدروكربوني)")
+        if "fluid_unknown" in by:
+            tail.append("تأكيد نوع السائل مع HSE")
+        if "spare_part" in by:
+            tail.append("توفر قطعة الغيار")
+        tail_txt = (" وذلك بعد " + " و".join(tail)) if tail else ""
+        headline = ("الحل المقترح: لا تستبدلوا الـ seal وحده. افحصوا المحاذاة والمحمل أولاً، ثم استبدلوه "
+                    "مع معالجة السبب الجذري" + tail_txt + ".")
+    elif root:
+        headline = f"الحل المقترح: {initial}، مع إضافة فحص المحاذاة وحالة المحمل أولاً لتحديد السبب الجذري."
+    elif any(k in by for k in ("no_history", "contract_missing", "unknown_outcome")):
+        headline = (f"لا يوجد دليل كافٍ لاعتماد «{initial}» الآن. الحل المقترح: استيفاء الخطوات التالية "
+                    f"أولاً، ثم إعادة التحليل.")
     else:
-        summary = f"لا اعتراضات من Red Team. التوصية الأولية «{initial}» قائمة، والقرار للإنسان."
+        headline = f"الحل المقترح: {initial} بعد استيفاء الخطوات التالية."
 
-    state["revised"] = {"summary": summary, "steps": steps, "requires_approval": True}
+    state["revised"] = {
+        "headline": headline,
+        "summary": headline,          # للتوافق مع الواجهة
+        "steps": steps,
+        "requires_approval": True,
+        "decision_prompt": "هل توافق على هذا الحل المقترح؟",
+    }
     return state

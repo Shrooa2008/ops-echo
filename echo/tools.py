@@ -109,7 +109,7 @@ def get_contract_supplier(asset_id: str, today: date | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- Tool 5
-def assess_risk(asset: dict, history: list, contract: dict) -> dict:
+def assess_risk(asset: dict, history: list, contract: dict, symptom: str | None = None) -> dict:
     """
     تقييم خطر تفسيري (Low / Medium / High) بقواعد واضحة - ليس احتمال تعطل.
     كل نقطة لها سبب مكتوب، وأي بيانات ناقصة تُذكر صراحة.
@@ -119,6 +119,10 @@ def assess_risk(asset: dict, history: list, contract: dict) -> dict:
     if asset.get("criticality") == "High":
         points += 2
         factors.append("الأصل حرج (criticality=High)")
+
+    if (asset.get("hydrocarbon") or "").lower() == "yes" and symptom == "leak":
+        points += 2
+        factors.append(f"تسرب في أصل يحمل سائلاً هيدروكربونياً ({asset.get('fluid_type')})")
 
     repeats = [h for h in history if h["same_asset"]]
     if len(repeats) >= 2:
@@ -135,7 +139,7 @@ def assess_risk(asset: dict, history: list, contract: dict) -> dict:
         elif d is not None and d <= 60:
             points += 1
             factors.append(f"عقد الصيانة ينتهي خلال {d} يوم")
-        if contract.get("delay_history"):
+        if "late" in (contract.get("delay_history") or "").lower():
             points += 1
             factors.append(f"تأخر مورد: {contract['delay_history']}")
         sp = (contract.get("spare_part_status") or "").lower()
@@ -146,7 +150,11 @@ def assess_risk(asset: dict, history: list, contract: dict) -> dict:
             unknowns.append("حالة قطع الغيار غير معروفة")
 
     level = "High" if points >= 5 else "Medium" if points >= 3 else "Low"
-    return {"level": level, "points": points, "factors": factors, "unknowns": unknowns}
+    caveat = None
+    if level == "Low" and unknowns:
+        caveat = ("مستوى الخطر منخفض لأن عوامل الخطر المعروفة قليلة، وليس لأن الأصل آمن. بيانات ناقصة: "
+                  + "؛ ".join(unknowns))
+    return {"level": level, "points": points, "factors": factors, "unknowns": unknowns, "caveat": caveat}
 
 
 # ---------------------------------------------------------------- Tool 6

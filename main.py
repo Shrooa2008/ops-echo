@@ -25,6 +25,9 @@ def show(state):
 
     a = rep["asset"]
     print(f"الأصل: {a['asset_id']} ({a['asset_type']}) | {a['location']} | criticality={a['criticality']}")
+    fl = rep["fluid"]
+    if fl["type"]:
+        print(f"السائل: {fl['type']} ({'هيدروكربوني' if fl['hydrocarbon'] else 'غير هيدروكربوني'}) [المصدر: {fl['source']}]")
     print(f"(تاريخ مرجعي للبيانات التجريبية: {rep['reference_date']})")
 
     print("\n-- حالات سابقة --")
@@ -36,6 +39,8 @@ def show(state):
         print(" لا توجد سجلات مطابقة.")
 
     print("\n-- مستوى الخطر:", rep["risk_level"])
+    if rep.get("risk_caveat"):
+        print("  !", rep["risk_caveat"])
     for f in rep["risk_factors"]:
         print("  +", f)
     for u in rep["unknown_data"]:
@@ -48,10 +53,11 @@ def show(state):
         print(f" [{o['type']}] {o['title']}\n    {o['detail']}  (المصدر: {o['source']})")
 
     rv = rep["revised_recommendation"]
-    print("\n-- التوصية المعدّلة (تنتظر موافقتك) --")
-    print(" ", rv["summary"])
+    print("\n-- الحل المقترح (بعد اعتراضات Red Team) --")
+    print(" ", rv["headline"])
     for n, st in enumerate(rv["steps"], 1):
-        print(f"  {n}. {st['action']}\n     السبب: {st['because']}  (المصدر: {st['source']})")
+        print(f"  {n}. [{st['phase']}] {st['action']}\n     السبب: {st['because']}  (المصدر: {st['source']})")
+    print(" ", rv["decision_prompt"])
 
     cf = rep["confidence"]
     print(f"\n-- ثقة الأدلة: {cf['found']}/{cf['total']} ({cf['level']}) | العتبة {cf['threshold']}")

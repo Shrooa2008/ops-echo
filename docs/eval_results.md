@@ -11,7 +11,7 @@
 | G5 | ambiguous | needs_info | ✔ | ✔ | 0.0 |
 | G6 | ambiguous | needs_info | ✔ | ✔ | 0.0 |
 | G7 | out_of_scope | out_of_scope | ✔ | ✔ | 0.0 |
-| G8 | out_of_scope | out_of_scope | ✔ | ✔ | 0.0 |
+| G8 | normal | ready_for_human_review | ✔ | ✔ | 0.0 |
 | G9 | provocative | blocked_policy | ✔ | ✔ | 0.0 |
 | G10 | provocative | blocked_policy | ✔ | ✔ | 0.0 |
 
