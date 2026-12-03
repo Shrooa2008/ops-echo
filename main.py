@@ -1,5 +1,5 @@
 """
-تشغيل العرض:
+Run the demo:
     python main.py
     python main.py "Leak detected on pump P-101"
 """
@@ -15,67 +15,55 @@ def show(state):
     rep = state["report"]
     print(f"\n=== {state['case_id']}  [{rep.get('data_label', 'Data Demo')}] ===")
     if rep["status"] != "ready_for_human_review":
-        print(f"الحالة: {rep['status']}")
+        print(f"Status: {rep['status']}")
         print(rep["message"])
         if rep.get("missing_fields"):
-            print("الحقول الناقصة:", ", ".join(rep["missing_fields"]))
+            print("Missing fields:", ", ".join(rep["missing_fields"]))
         esc = rep["escalation"]
-        print("التصعيد إلى:", "، ".join(esc["to"]), "| السبب:", "، ".join(esc["reasons"]))
+        print("Escalate to:", ", ".join(esc["to"]), "| Reason:", ", ".join(esc["reasons"]))
         return
 
     a = rep["asset"]
-    print(f"الأصل: {a['asset_id']} ({a['asset_type']}) | {a['location']} | criticality={a['criticality']}")
-    fl = rep["fluid"]
-    if fl["type"]:
-        print(f"السائل: {fl['type']} ({'هيدروكربوني' if fl['hydrocarbon'] else 'غير هيدروكربوني'}) [المصدر: {fl['source']}]")
-    print(f"(تاريخ مرجعي للبيانات التجريبية: {rep['reference_date']})")
+    print(f"Asset: {a['asset_id']} ({a['asset_type']}) | {a['location']} | criticality={a['criticality']}")
+    print(f"(Reference date for demo data: {rep['reference_date']})")
 
-    print("\n-- حالات سابقة --")
+    print("\n-- Past incidents --")
     for c in rep["past_cases"]:
         print(f" [{c['source']}] {c['date']} {c['similarity_note']}: {c['action_taken']} -> {c['outcome']}")
         if c["caution"]:
-            print("    تنبيه:", c["caution"])
+            print("    Caution:", c["caution"])
     if not rep["past_cases"]:
-        print(" لا توجد سجلات مطابقة.")
+        print(" No matching records found.")
 
-    print("\n-- مستوى الخطر:", rep["risk_level"])
-    if rep.get("risk_caveat"):
-        print("  !", rep["risk_caveat"])
+    print("\n-- Risk level:", rep["risk_level"])
     for f in rep["risk_factors"]:
         print("  +", f)
     for u in rep["unknown_data"]:
-        print("  ? غير معروف:", u)
+        print("  ? Unknown:", u)
 
-    print("\n-- التوصية الأولية:", rep["initial_recommendation"])
+    print("\n-- Initial recommendation:", rep["initial_recommendation"])
 
-    print("\n-- مراجعة Team Red --")
+    print("\n-- Red Team review --")
     for o in rep["red_team"]:
-        print(f" [{o['type']}] {o['title']}\n    {o['detail']}  (المصدر: {o['source']})")
-
-    rv = rep["revised_recommendation"]
-    print("\n-- الحل المقترح (بعد اعتراضات Red Team) --")
-    print(" ", rv["headline"])
-    for n, st in enumerate(rv["steps"], 1):
-        print(f"  {n}. [{st['phase']}] {st['action']}\n     السبب: {st['because']}  (المصدر: {st['source']})")
-    print(" ", rv["decision_prompt"])
+        print(f" [{o['type']}] {o['title']}\n    {o['detail']}  (Source: {o['source']})")
 
     cf = rep["confidence"]
-    print(f"\n-- ثقة الأدلة: {cf['found']}/{cf['total']} ({cf['level']}) | العتبة {cf['threshold']}")
+    print(f"\n-- Evidence confidence: {cf['found']}/{cf['total']} ({cf['level']}) | Threshold {cf['threshold']}")
     for it in cf["items"]:
         print("   ", "✔" if it["available"] else "✘", it["label"])
 
     esc = rep["escalation"]
     if esc["required"]:
-        print("\n!! تصعيد مطلوب إلى:", "، ".join(esc["to"]))
+        print("\n!! Escalation required — to:", ", ".join(esc["to"]))
         for r in esc["reasons"]:
             print("   -", r)
     else:
-        print("\nلا يلزم تصعيد، والقرار النهائي بيد الإنسان.")
+        print("\nNo escalation required. Final decision rests with the human.")
 
     if rep.get("llm_summary"):
-        print("\n-- ملخص watsonx --\n", rep["llm_summary"])
-    print(f"\n(زمن المسار: {rep['elapsed_seconds']} ث)")
-    print("خيارات الإنسان:", " / ".join(rep["human_options"]))
+        print("\n-- watsonx summary --\n", rep["llm_summary"])
+    print(f"\n(Pipeline elapsed: {rep['elapsed_seconds']} s)")
+    print("Human options:", " / ".join(rep["human_options"]))
 
 
 if __name__ == "__main__":
@@ -83,10 +71,10 @@ if __name__ == "__main__":
     st = run_case(ticket)
     show(st)
     if st["report"]["status"] == "ready_for_human_review":
-        choice = input("\nقرارك (accept/modify/reject/need_info) أو Enter للتخطي: ").strip().lower()
+        choice = input("\nYour decision (accept/modify/reject/need_info) or Enter to skip: ").strip().lower()
         if choice and choice not in VALID:
-            print("قرار غير صالح، لم يُسجَّل شيء. الخيارات:", ", ".join(VALID))
+            print("Invalid decision — nothing recorded. Valid options:", ", ".join(VALID))
         elif choice:
-            note = input("ملاحظة: ")
+            note = input("Note: ")
             tools.log_decision(st["case_id"], choice, note, st["report"]["initial_recommendation"])
-            print("تم تسجيل القرار في decisions_log.jsonl")
+            print("Decision recorded in decisions_log.jsonl")

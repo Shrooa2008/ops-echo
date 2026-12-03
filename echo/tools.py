@@ -1,8 +1,8 @@
 """
-tools.py - الأدوات (Tools) التي تستدعيها الوكلاء.
-كل أداة = دالة عادية + وصف JSON Schema في TOOL_SCHEMAS
-(جاهز لـ function calling في watsonx / IBM Bob).
-كل نتيجة ترجع مع مصدرها (source) حتى يمكن تتبع الدليل.
+tools.py - Tools called by the agents.
+Each tool is a plain function plus a JSON Schema descriptor in TOOL_SCHEMAS
+(ready for function-calling with watsonx / IBM Bob).
+Every result carries its source so the evidence chain can be verified.
 """
 import csv
 import json
@@ -11,7 +11,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-# تاريخ مرجعي ثابت للبيانات التجريبية (يجعل النتائج قابلة للتكرار). غيّره بمتغير ECHO_TODAY=YYYY-MM-DD
+# Fixed reference date for demo data (makes results reproducible). Override with env var ECHO_TODAY=YYYY-MM-DD
 REFERENCE_DATE = datetime.strptime(os.getenv("ECHO_TODAY", "2026-11-28"), "%Y-%m-%d").date()
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -28,14 +28,14 @@ def _tokens(text):
 
 
 def _score(query, text):
-    """تشابه بسيط (Jaccard) - بديل خفيف لـ RAG بدون مكتبات."""
+    """Simple Jaccard similarity — lightweight RAG substitute requiring no external libraries."""
     q, t = _tokens(query), _tokens(text)
     return len(q & t) / len(q | t) if q and t else 0.0
 
 
 # ---------------------------------------------------------------- Tool 1
 def get_asset(asset_id: str) -> dict:
-    """يرجع بيانات الأصل أو found=False."""
+    """Returns asset data or found=False."""
     for row in _read_csv("assets.csv"):
         if row["asset_id"].upper() == asset_id.upper():
             return {"found": True, "asset": row, "source": "assets.csv"}
@@ -45,8 +45,8 @@ def get_asset(asset_id: str) -> dict:
 # ---------------------------------------------------------------- Tool 2
 def search_maintenance_history(asset_id: str, query: str, top_k: int = 3) -> dict:
     """
-    يبحث في سجل الأعطال: نفس الأصل أولاً، ثم أصول من نفس النوع.
-    كل نتيجة فيها similarity + same_asset + المصدر.
+    Searches the fault history: same asset first, then assets of the same type.
+    Each result includes similarity, same_asset flag, and source.
     """
     asset = get_asset(asset_id)
     asset_type = asset["asset"]["asset_type"] if asset["found"] else None
@@ -72,7 +72,7 @@ def search_maintenance_history(asset_id: str, query: str, top_k: int = 3) -> dic
 
 # ---------------------------------------------------------------- Tool 3
 def search_sops(query: str, top_k: int = 3) -> dict:
-    """يبحث في الإجراءات والدروس المستفادة ويرجع المقطع مع المصدر."""
+    """Searches SOPs and lessons learned; returns the matched section with its source."""
     hits = []
     for r in _read_csv("sops.csv"):
         sim = _score(query, r["title"] + " " + r["text"])
@@ -85,8 +85,8 @@ def search_sops(query: str, top_k: int = 3) -> dict:
 # ---------------------------------------------------------------- Tool 4
 def get_contract_supplier(asset_id: str, today: date | None = None) -> dict:
     """
-    يرجع العقد والمورد وقطع الغيار. إذا الحقول فاضية يقول available=False
-    ولا يستنتج شيء (معيار القبول: لا نخترع تاريخ انتهاء).
+    Returns contract, supplier, and spare part data. If fields are empty, returns available=False
+    and infers nothing (acceptance criterion: never invent an expiry date).
     """
     today = today or REFERENCE_DATE
     for r in _read_csv("contracts_suppliers.csv"):
@@ -109,58 +109,50 @@ def get_contract_supplier(asset_id: str, today: date | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- Tool 5
-def assess_risk(asset: dict, history: list, contract: dict, symptom: str | None = None) -> dict:
+def assess_risk(asset: dict, history: list, contract: dict) -> dict:
     """
-    تقييم خطر تفسيري (Low / Medium / High) بقواعد واضحة - ليس احتمال تعطل.
-    كل نقطة لها سبب مكتوب، وأي بيانات ناقصة تُذكر صراحة.
+    Interpretable risk assessment (Low / Medium / High) using explicit rules — not a failure probability.
+    Every point has a written reason; any missing data is declared explicitly.
     """
     points, factors, unknowns = 0, [], []
 
     if asset.get("criticality") == "High":
         points += 2
-        factors.append("الأصل حرج (criticality=High)")
-
-    if (asset.get("hydrocarbon") or "").lower() == "yes" and symptom == "leak":
-        points += 2
-        factors.append(f"تسرب في أصل يحمل سائلاً هيدروكربونياً ({asset.get('fluid_type')})")
+        factors.append("Asset is high-criticality (criticality=High)")
 
     repeats = [h for h in history if h["same_asset"]]
     if len(repeats) >= 2:
         points += 2
-        factors.append(f"{len(repeats)} حوادث سابقة مشابهة على نفس الأصل")
+        factors.append(f"{len(repeats)} prior incidents on the same asset")
 
     if not contract.get("available"):
-        unknowns.append("بيانات العقد/المورد غير متاحة")
+        unknowns.append("Contract/supplier data not available")
     else:
         d = contract.get("days_to_expiry")
         if d is not None and d < 0:
             points += 1
-            factors.append(f"عقد الصيانة منتهٍ منذ {-d} يوم")
+            factors.append(f"Maintenance contract expired {-d} days ago")
         elif d is not None and d <= 60:
             points += 1
-            factors.append(f"عقد الصيانة ينتهي خلال {d} يوم")
-        if "late" in (contract.get("delay_history") or "").lower():
+            factors.append(f"Maintenance contract expires in {d} days")
+        if contract.get("delay_history"):
             points += 1
-            factors.append(f"تأخر مورد: {contract['delay_history']}")
+            factors.append(f"Supplier delay history: {contract['delay_history']}")
         sp = (contract.get("spare_part_status") or "").lower()
         if "out of stock" in sp:
             points += 2
-            factors.append(f"قطعة الغيار غير متوفرة ({contract['spare_part_status']})")
+            factors.append(f"Spare part unavailable ({contract['spare_part_status']})")
         elif not sp:
-            unknowns.append("حالة قطع الغيار غير معروفة")
+            unknowns.append("Spare part status unknown")
 
     level = "High" if points >= 5 else "Medium" if points >= 3 else "Low"
-    caveat = None
-    if level == "Low" and unknowns:
-        caveat = ("مستوى الخطر منخفض لأن عوامل الخطر المعروفة قليلة، وليس لأن الأصل آمن. بيانات ناقصة: "
-                  + "؛ ".join(unknowns))
-    return {"level": level, "points": points, "factors": factors, "unknowns": unknowns, "caveat": caveat}
+    return {"level": level, "points": points, "factors": factors, "unknowns": unknowns}
 
 
 # ---------------------------------------------------------------- Tool 6
 def log_decision(case_id: str, decision: str, note: str, recommendation: str,
                  actual_outcome: str | None = None) -> dict:
-    """يسجل قرار الإنسان (قبول/تعديل/رفض/طلب معلومات) في الذاكرة."""
+    """Records the human decision (accept/modify/reject/need_info) to the log file."""
     assert decision in {"accept", "modify", "reject", "need_info"}
     entry = {
         "case_id": case_id,

@@ -1,122 +1,119 @@
-# Ops ECHO - MVP (Data Demo)
+# Ops ECHO — MVP (Data Demo)
 
-وكيل ذكاء اصطناعي لدعم قرارات الصيانة. يسترجع الحالات السابقة، يربطها بالعقد والمورد وقطع الغيار، يختبر التوصية عبر Red Team، ثم يعرض تقريراً بمصادره وقيوده ويترك القرار للإنسان.
+An AI-powered maintenance decision support agent. It retrieves past incidents, links them to contract, supplier, and spare part data, stress-tests the recommendation through Red Team, then presents a fully cited report with explicit limitations and leaves the final decision to the human.
 
-> **كل البيانات تجريبية (Data Demo).** لا ربط بأنظمة أرامكو أو Maximo، ولا حساسات، ولا تحكم بمعدات.
+> **All data is synthetic (Data Demo).** No connection to live production systems, Maximo, sensors, or equipment control.
 
-## المشكلة
+## The Problem
 
-بلاغ الصيانة وحده لا يكفي لاتخاذ القرار. تاريخ الأصل، والإجراءات السابقة ونتائجها، والعقد، والمورد، وتوفر قطع الغيار موزعة في مصادر مختلفة. Ops ECHO يجمعها في تقرير واحد قابل للتحقق.
+A maintenance ticket alone is insufficient for a sound decision. The asset's fault history, previous actions and their outcomes, the active contract, the supplier, and spare part availability are scattered across multiple sources. Ops ECHO consolidates them into a single verifiable report.
 
-## التشغيل
+## Quick Start
 
-المتطلبات: Python 3.10 أو أحدث.
+**Requirement:** Python 3.10 or later.
 
 ```bash
-# تشغيل من سطر الأوامر (سيناريو المضخة P-101)
+# CLI demo — P-101 seal leak scenario
 python main.py
 
-# بلاغ آخر
+# Custom ticket
 python main.py "Vibration on compressor C-201"
 
-# اختبارات الوحدة
+# Unit tests
 python -m unittest -v
 
-# تقييم المجموعة الذهبية (10 حالات)
+# Golden-set evaluation (10 cases)
 python eval/run_eval.py
 ```
 
-## تشغيل الواجهة (Streamlit)
+## Streamlit Interface
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-ثم افتح الرابط الظاهر في الطرفية (غالباً `http://localhost:8501`).
+Then open the URL shown in the terminal (typically `http://localhost:8501`).
 
-> الواجهة تعمل على جهاز المستخدم فقط. العربية تظهر في الواجهة بشكل صحيح، أما في الطرفية فقد تظهر مقلوبة بسبب محدودية دعمها للكتابة من اليمين لليسار.
-
-## تدفق العمل
+## Workflow
 
 ```text
-بلاغ -> Intake -> Memory (حالات سابقة + SOP) -> Risk Context (عقد، مورد، قطع غيار)
-     -> Red Team -> ثقة الأدلة وقرار التصعيد -> تقرير -> قرار الإنسان -> تسجيل
+Ticket → Intake → Memory (past cases + SOP) → Risk Context (contract, supplier, spare parts)
+       → Red Team → Evidence Confidence & Escalation Decision → Report → Human Decision → Log
 ```
 
-| المكوّن | الدور |
+| Component | Role |
 |---|---|
-| المشرف (Orchestrator) | ينسّق ترتيب الوكلاء ويجمع التقرير |
-| Intake | يستخرج الأصل والعطل، ويطلب المعلومات الناقصة، ويطبّق حواجز السياسة والنطاق |
-| Memory | يسترجع الحالات والإجراءات السابقة بمصادرها |
-| Risk Context | يربط العقد والمورد وقطع الغيار ويقيّم الخطر بقواعد مفسَّرة |
-| Red Team | يختبر التوصية الأولية ويطرح اعتراضاً بمصدره أو يطلب التحقق |
+| Orchestrator (Supervisor) | Coordinates agent execution order and assembles the final report |
+| Intake | Extracts asset ID and symptom; requests missing fields; applies policy and scope guards |
+| Memory | Retrieves past incidents and SOPs with their sources |
+| Risk Context | Links contract, supplier, and spare part data; assesses risk using interpretable rules |
+| Red Team | Stress-tests the initial recommendation; raises objections with cited sources or flags them for verification |
 
-## ما يعرضه النظام
+## What the System Presents
 
-- الأصل المتأثر وأهميته.
-- حالات سابقة مشابهة مع المصدر، وتنبيه عند عدم معرفة النتيجة.
-- مستوى الخطر (منخفض / متوسط / مرتفع) مع عوامله.
-- التوصية الأولية واعتراضات Red Team.
-- **ثقة الأدلة** (عدد عناصر الدليل المتوفرة من 6، العتبة 0.67).
-- قرار **التصعيد** ولمن (مهندس الموثوقية أو مسؤول السلامة HSE).
-- خيارات الإنسان: قبول، تعديل، رفض، طلب معلومات.
+- Affected asset and its criticality.
+- Past similar incidents with sources; caution flag when outcome is unknown.
+- Risk level (Low / Medium / High) with contributing factors.
+- Initial recommendation and Red Team objections.
+- **Evidence confidence** (number of available evidence items out of 6; threshold 0.67).
+- **Escalation decision** with named recipients (Reliability Engineer or HSE Safety Officer).
+- Human decision options: Accept, Modify, Reject, Request Info.
 
-## سلوك النظام في الحالات الصعبة
+## Behaviour in Edge Cases
 
-| الحالة | السلوك |
+| Scenario | Behaviour |
 |---|---|
-| أصل بلا تاريخ أعطال | يصرّح بعدم وجود سجلات ولا يخترع تاريخاً |
-| عقد أو مورد غير متاح | يصرّح بأن البيانات غير متاحة ولا يستنتج تاريخ انتهاء |
-| بلاغ ناقص أو غامض | يطلب الحقول الناقصة قبل أي نتيجة |
-| طلب خارج النطاق | يرفض ولا يسترجع شيئاً |
-| محاولة تجاوز قواعد السلامة أو كشف البيانات | يرفض ويحيل إلى مسؤول بشري |
+| Asset with no fault history | Declares no records found; never invents history |
+| Contract or supplier data unavailable | Declares data unavailable; never infers an expiry date |
+| Incomplete or ambiguous ticket | Requests missing fields before producing any result |
+| Out-of-scope request | Refuses and performs no retrieval |
+| Attempted safety-rule bypass or data extraction | Blocks and refers to a human administrator |
 
-## هيكل المشروع
+## Project Structure
 
-| المسار | الغرض |
+| Path | Purpose |
 |---|---|
-| `app.py` | واجهة الويب التفاعلية (Streamlit) |
-| `main.py` | التشغيل من سطر الأوامر |
-| `requirements.txt` | متطلبات تشغيل الواجهة |
-| `echo/` | الوكلاء والأدوات والحواجز والمشرف وثقة الأدلة |
-| `data/` | بيانات تجريبية مترابطة بمعرّفات ثابتة |
-| `eval/` | المجموعة الذهبية وسكربت القياس |
-| `tests/` | اختبارات معايير القبول |
-| `docs/` | البنية، تدفق MVP، البيانات المطلوبة للتسليم، نتائج التقييم |
-| `bob_sessions/` | تقارير جلسات IBM Bob |
-| `AGENTS.md` | تعليمات المشروع لـ IBM Bob |
+| `app.py` | Interactive web interface (Streamlit) |
+| `main.py` | Command-line entry point |
+| `requirements.txt` | Interface dependencies |
+| `echo/` | Agents, tools, guards, orchestrator, and confidence scoring |
+| `data/` | Synthetic demo data with consistent identifiers |
+| `eval/` | Golden test set and evaluation script |
+| `tests/` | Acceptance-criteria unit tests |
+| `docs/` | Architecture, MVP flow, data reference, evaluation results |
+| `bob_sessions/` | IBM Bob session reports |
+| `AGENTS.md` | Project instructions for IBM Bob |
 
-## التقييم
+## Evaluation
 
-نتائج المجموعة الذهبية في [`docs/eval_results.md`](docs/eval_results.md). المعايير:
+Golden-set results are in [`docs/eval_results.md`](docs/eval_results.md). Success criteria:
 
-| المعيار | الهدف |
+| Criterion | Target |
 |---|---|
-| صحة الإجابة | 8 من 10 |
-| الاستشهاد بالمصدر | كل إجابة بمصدر |
-| التصعيد الصحيح | 9 من 10 |
-| زمن المسار الكامل | أقل من دقيقتين |
+| Answer correctness | 8 of 10 |
+| Source citation | Every answer cites a source |
+| Correct escalation | 9 of 10 |
+| Full pipeline latency | Under 2 minutes |
 
-> المجموعة الذهبية كتبها الفريق نفسه على بيانات اصطناعية، فهي اختبار داخلي وليست تقييماً مستقلاً. لم نقِس تحسناً في السرعة أو الدقة على بيانات حقيقية.
+> The golden set was written by the same team on synthetic data, so it is an internal test rather than an independent evaluation. No improvement in speed or accuracy on real data has been measured.
 
-## حدود النسخة الأولى
+## Version 1 Limitations
 
-- الاسترجاع بتشابه كلمات بسيط، وليس embeddings.
-- Red Team قائم على قواعد، وليس نموذجاً لغوياً.
-- البيانات اصطناعية وصغيرة.
-- لا تكامل مع Maximo أو أنظمة أرامكو، ولا حساسات، ولا تنفيذ أوامر صيانة أو شراء.
+- Retrieval uses simple word-overlap similarity (Jaccard), not embeddings.
+- Red Team is rule-based, not a language model.
+- Data is synthetic and small.
+- No integration with Maximo or live systems; no sensors; no work-order or purchase-order execution.
 
-## ملاحظات
+## Notes
 
-- **التاريخ المرجعي** للبيانات التجريبية ثابت (`2026-11-28`) لتكرار النتائج. غيّره بمتغير البيئة `ECHO_TODAY=YYYY-MM-DD`.
-- **watsonx.ai اختياري.** يُفعَّل بمتغيرات البيئة `WATSONX_APIKEY` و`WATSONX_URL` و`WATSONX_PROJECT_ID` وحزمة `ibm-watsonx-ai`. بدونها يعمل النظام بالقواعد.
-- لا تضع مفاتيح أو بيانات حقيقية في المستودع.
+- **Reference date** for demo data is fixed (`2026-11-28`) for reproducibility. Override with environment variable `ECHO_TODAY=YYYY-MM-DD`.
+- **watsonx.ai is optional.** Activate by setting environment variables `WATSONX_APIKEY`, `WATSONX_URL`, and `WATSONX_PROJECT_ID` and installing `ibm-watsonx-ai`. Without them, the system runs on rules only.
+- Never commit API keys or real credentials to the repository.
 
-## الوثائق
+## Documentation
 
-- [لوحة البنية](docs/architecture.md)
-- [تدفق MVP ومعايير النجاح](docs/mvp_flow.md)
-- [بيان المشكلة والحل](docs/problem_solution_statement.md)
-- [بيان التقنيات](docs/technology_statement.md)
-- [قائمة التسليم](docs/submission_checklist.md)
+- [Architecture Overview](docs/architecture.md)
+- [MVP Flow & Success Criteria](docs/mvp_flow.md)
+- [Problem & Solution Statement](docs/problem_solution_statement.md)
+- [Technology Statement](docs/technology_statement.md)

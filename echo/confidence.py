@@ -1,18 +1,19 @@
 """
-confidence.py - درجة ثقة الأدلة + قاعدة التصعيد للإنسان.
+confidence.py - Evidence confidence score + human escalation rule.
 
-مهم: هذه ليست احتمال نجاح ولا احتمال تعطل. هي نسبة (عناصر الدليل المتوفرة / المطلوبة)
-وكل عنصر مفسَّر، حتى يمكن للمحكّم فحصه. العتبة ثابتة ومعلنة.
+Important: this is not a probability of success or failure. It is a ratio
+(available evidence items / required evidence items). Each item is interpreted
+so that a reviewer can inspect it. The threshold is fixed and declared.
 """
-CONFIDENCE_THRESHOLD = 0.67   # أقل من هذا → تصعيد إلزامي
+CONFIDENCE_THRESHOLD = 0.67   # below this → mandatory escalation
 
 EVIDENCE_ITEMS = [
-    ("history_match", "توجد حالات سابقة مشابهة"),
-    ("outcome_known", "نتيجة معروفة لحالة سابقة على نفس الأصل"),
-    ("sop_match", "يوجد إجراء/درس مستفاد ذو صلة"),
-    ("contract_data", "بيانات العقد والمورد متاحة"),
-    ("spare_part_known", "حالة قطعة الغيار معروفة"),
-    ("fluid_known", "نوع السائل/الوسط مذكور في البلاغ"),
+    ("history_match", "Past similar incidents found"),
+    ("outcome_known", "Known outcome for a past incident on the same asset"),
+    ("sop_match", "Relevant SOP or lesson learned found"),
+    ("contract_data", "Contract and supplier data available"),
+    ("spare_part_known", "Spare part status known"),
+    ("fluid_known", "Fluid/medium type stated in ticket"),
 ]
 
 
@@ -40,16 +41,13 @@ def assess_confidence(intake: dict, memory: dict, contract: dict) -> dict:
 
 
 def decide_escalation(confidence: dict, objections: list) -> dict:
-    """يقرر هل يلزم تصعيد، ولمن، ولماذا. القرار النهائي دائماً بيد الإنسان."""
+    """Decides whether escalation is required, to whom, and why. Final decision always rests with the human."""
     reasons, to = [], set()
     if confidence["score"] < confidence["threshold"]:
-        reasons.append(f"ثقة الأدلة {confidence['found']}/{confidence['total']} أقل من العتبة")
-        to.add("مهندس الموثوقية")
+        reasons.append(f"Evidence confidence {confidence['found']}/{confidence['total']} is below threshold")
+        to.add("Reliability Engineer")
     for o in objections:
-        if o.get("code") == "hse_required":
-            reasons.append("السائل هيدروكربوني: يلزم إبلاغ HSE قبل أي عمل")
-            to.add("مسؤول السلامة HSE")
-        elif o.get("code") == "fluid_unknown":
-            reasons.append("يلزم تحقق السلامة (نوع السائل) قبل أي عمل")
-            to.add("مسؤول السلامة HSE")
+        if o["type"] == "needs_verification" and "fluid" in o["title"].lower():
+            reasons.append("Safety verification required (fluid type) before any work begins")
+            to.add("HSE Safety Officer")
     return {"required": bool(reasons), "reasons": reasons, "to": sorted(to)}
