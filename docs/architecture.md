@@ -1,23 +1,25 @@
 # Ops ECHO — Architecture
 
-## تدفق النظام
+## System Flow
 
 ```mermaid
 flowchart TD
-    CLI["CLI  main.py\nأو\nStreamlit  app.py\n──\nticket_text"]:::entry --> ORC
+    UI["Streamlit Multipages\napp.py (st.navigation)\n1_Dashboard · 2_Maintenance · 3_History\nui/theme.py (Dark / Light)"]:::entry -->|"ticket_text"| ORC
+    CLI["CLI  main.py\n──\nticket_text"]:::entry --> ORC
+    UI <-->|"KPIs / Alerts / History"| SRV["services/dashboard.py\n(data/*.csv + decisions_log.jsonl)"]
 
     subgraph ORC["orchestrator.run_case()"]
         IA["① intake_agent\nregex: asset_id\nkeyword: symptom / fluid"]
         MA["② memory_agent\nJaccard similarity\ntop_k=3"]
-        RC["③ risk_context_agent\nrule-based score\nتوصية أولية"]
-        RT["④ red_team_agent\n6 فحوصات\nadd objection / needs_verification"]
+        RC["③ risk_context_agent\nrule-based score\ninitial recommendation"]
+        RT["④ red_team_agent\n6 checks\nadd objection / needs_verification"]
 
-        IA -->|"status: needs_info\nasset_id أو symptom ناقص"| NI["⛔ report\nstatus: needs_info\nmissing_fields"]
+        IA -->|"status: needs_info\nmissing asset_id or symptom"| NI["⛔ report\nstatus: needs_info\nmissing_fields"]
         IA -->|"status: ok"| MA
         MA --> RC
         RC --> RT
         RT --> RPT["report\nstatus: ready_for_human_review"]
-        RPT --> LLM["watsonx llm.generate()\nاختياري — Fallback للقواعد"]
+        RPT --> LLM["watsonx llm.generate()\noptional — rule-based fallback"]
         LLM --> FULL["report + llm_summary"]
     end
 
@@ -26,7 +28,7 @@ flowchart TD
         T2["search_maintenance_history()\nmaintenance_history.csv"]
         T3["search_sops()\nsops.csv"]
         T4["get_contract_supplier()\ncontracts_suppliers.csv"]
-        T5["assess_risk()\nقواعد نقاط"]
+        T5["assess_risk()\npoint-based rules"]
         T6["log_decision()\ndecisions_log.jsonl"]
     end
 
@@ -35,7 +37,7 @@ flowchart TD
     MA --> T3
     RC --> T4
     RC --> T5
-    FULL -->|"قرار المشرف\naccept/modify/reject/need_info"| T6
+    FULL -->|"Supervisor decision\naccept/modify/reject/need_info"| T6
 
     NI --> HUMAN["🧑 Human Review"]
     FULL --> HUMAN
@@ -46,69 +48,75 @@ flowchart TD
 
 ---
 
-## جدول الوكلاء
+## Agents Table
 
-| # | الوكيل | الملف | المدخلات | المخرجات | الأدوات المستخدمة |
+| # | Agent | File | Inputs | Outputs | Tools Used |
 |---|---|---|---|---|---|
-| ① | `intake_agent` | [`agents.py`](../echo/agents.py) | `ticket_text` | `asset_id`, `symptom`, `fluid_known`, `missing`, `status` | `get_asset()` |
-| ② | `memory_agent` | [`agents.py`](../echo/agents.py) | `asset_id`, `ticket_text` | `cases` بـ `similarity` + `outcome_known`, `sops`, `no_history` | `search_maintenance_history()`, `search_sops()` |
-| ③ | `risk_context_agent` | [`agents.py`](../echo/agents.py) | `asset`, `cases`, `asset_id` | `risk_level`, `risk_factors`, `unknown_data`, `recommendation` | `get_contract_supplier()`, `assess_risk()` |
-| ④ | `red_team_agent` | [`agents.py`](../echo/agents.py) | `intake`, `memory`, `risk` | قائمة `objections` بنوعين: `objection` / `needs_verification` | — |
+| ① | `intake_agent` | \[suspicious link removed\] | `ticket_text` | `asset_id`, `symptom`, `fluid_known`, `missing`, `status` | `get_asset()` |
+| ② | `memory_agent` | \[suspicious link removed\] | `asset_id`, `ticket_text` | `cases` with `similarity` + `outcome_known`, `sops`, `no_history` | `search_maintenance_history()`, `search_sops()` |
+| ③ | `risk_context_agent` | \[suspicious link removed\] | `asset`, `cases`, `asset_id` | `risk_level`, `risk_factors`, `unknown_data`, `recommendation` | `get_contract_supplier()`, `assess_risk()` |
+| ④ | `red_team_agent` | \[suspicious link removed\] | `intake`, `memory`, `risk` | `objections` list of two types: `objection` / `needs_verification` | — |
 
 ---
 
-## قاعدة الثقة — كيف يُقيّم النظام الأدلة
+## Confidence & Evidence Evaluation Rules
 
-### 1. درجة التشابه (Jaccard)
+### 1. Similarity Score (Jaccard)
 
-كل حالة من `past_cases` تحمل درجة تشابه محسوبة بـ Jaccard على الكلمات:
+Each record in `past_cases` carries a word-overlap Jaccard similarity score:
 
 ```
 similarity = |tokens(query) ∩ tokens(text)| / |tokens(query) ∪ tokens(text)|
 ```
 
-| النطاق | التفسير |
+| Range | Interpretation |
 |---|---|
-| `0.00` | لا كلمات مشتركة — السجل يُحذف تلقائياً |
-| `0.01 – 0.39` | تشابه منخفض — يُعرض بتمييز رمادي في الواجهة |
-| `0.40+` | تشابه عالٍ — يُعرض بتمييز أزرق في الواجهة |
+| `0.00` | No shared tokens — record is automatically filtered out |
+| `0.01 – 0.39` | Low similarity — highlighted in grey in the UI |
+| `0.40+` | High similarity — highlighted in blue in the UI |
 
-> **تحذير:** المقارنة على المفردات الإنجليزية فقط. البلاغات العربية الكاملة قد تُرجع `similarity=0` وتُحذف حتى لو كانت ذات صلة.
+> **Warning:** Token matching operates on English vocabulary only. Purely Arabic tickets may return `similarity=0` and be filtered out even when relevant.
 
-### 2. موثوقية النتيجة (outcome_known)
+### 2. Outcome Reliability (`outcome_known`)
 
-كل حالة مسترجعة تُصنَّف:
+Each retrieved incident is classified as:
 
-| الحقل | القيمة | المعنى |
+| Field | Value | Meaning |
 |---|---|---|
-| `outcome_known` | `True` | النتيجة موثّقة — تُعتبر دليلاً |
-| `outcome_known` | `False` | النتيجة `"Unknown"` في الـ CSV — **لا تُعتبر دليل نجاح** (تظهر بـ ⚠️) |
+| `outcome_known` | `True` | Documented outcome — treated as valid evidence |
+| `outcome_known` | `False` | Outcome is `"Unknown"` in CSV — **cannot be treated as evidence of success** (flagged with ⚠️) |
 
-### 3. نقاط تقييم الخطر (assess_risk)
+### 3. Risk Scoring Rules (`assess_risk`)
 
-| الشرط | النقاط |
+| Condition | Points |
 |---|---|
 | `criticality == "High"` | +2 |
-| حادثتان أو أكثر على نفس الأصل | +2 |
-| عقد ينتهي خلال ≤ 60 يوم | +1 |
-| تأخر مورد موثّق | +1 |
-| قطعة الغيار `"out of stock"` | +2 |
+| Two or more prior incidents on the same asset | +2 |
+| Contract expires within ≤ 60 days | +1 |
+| Documented supplier delay history | +1 |
+| Spare part `"out of stock"` | +2 |
 
-**المستوى النهائي:** `Low` إذا `< 3` نقاط · `Medium` إذا `3–4` · `High` إذا `≥ 5`
+**Final Risk Level:** `Low` if `< 3` points · `Medium` if `3–4` · `High` if `≥ 5`
 
-### 4. مصدر كل حقيقة
+### 4. Source Attribution
 
-كل أداة في `tools.py` تُرفق حقل `source` بنتيجتها. اعتراضات Red Team تُظهر المصدر صراحةً، أو تكتب `"insufficient evidence"` إذا لم يوجد مرجع.
+Every tool in `tools.py` attaches a `source` field to its output. Red Team objections explicitly cite their source, or state `"insufficient evidence"` when no reference exists.
 
 ---
 
-## الملفات المرجعية
+## Reference Files
 
-| الملف | الدور |
+| File | Role |
 |---|---|
-| [`echo/orchestrator.py`](../echo/orchestrator.py) | تدفق التنفيذ الرئيسي |
-| [`echo/agents.py`](../echo/agents.py) | منطق الوكلاء الأربعة |
-| [`echo/tools.py`](../echo/tools.py) | الأدوات + TOOL_SCHEMAS |
-| [`echo/llm.py`](../echo/llm.py) | ربط watsonx.ai الاختياري |
-| [`app.py`](../app.py) | واجهة Streamlit |
-| [`main.py`](../main.py) | واجهة CLI |
+| \[suspicious link removed\] | Main execution pipeline |
+| \[suspicious link removed\] | Logic for the four specialist/critic agents |
+| \[suspicious link removed\] | Tools + `TOOL_SCHEMAS` |
+| \[suspicious link removed\] | Optional `watsonx.ai` integration |
+| \[suspicious link removed\] | Multipage router (`st.navigation`), theme setup, and session state initialization |
+| \[suspicious link removed\] | Overview Dashboard (KPIs, risk distribution, contract alerts, recent cases) |
+| \[suspicious link removed\] | Maintenance ticket analysis interface (agents, Red Team, evidence, human decision) |
+| \[suspicious link removed\] | Case & Decision History with search, filtering, CSV export, and report reopening |
+| \[suspicious link removed\] | Dual theme system (`Dark Industrial` / `Light Enterprise`) via CSS variables |
+| \[suspicious link removed\] | Shared UI components (KPI cards, non-truncating asset cards, pipeline bar) |
+| \[suspicious link removed\] | Real-data aggregation from `data/*.csv`, `decisions_log.jsonl`, and session cases |
+| \[suspicious link removed\] | CLI entry point |

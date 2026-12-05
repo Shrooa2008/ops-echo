@@ -1,34 +1,34 @@
-# بيان المشكلة والحل - Ops ECHO
+# Problem & Solution Statement — Ops ECHO
 
-## المشكلة
-مهندس الصيانة يستلم بلاغ تسرب في مضخة حرجة ويحتاج أن يقرر بسرعة. المعلومات اللازمة للقرار موزعة: سجل الأعطال، الإجراءات المعتمدة، العقد والمورد، وتوفر قطع الغيار. إذا راجع البلاغ بمعزل عن هذه المصادر، فقد لا يرى أن الإجراء نفسه فشل سابقاً على الأصل نفسه، أو أن قطعة الغيار غير متوفرة، أو أن عقد الصيانة قريب من الانتهاء.
+## The Problem
+A maintenance engineer receives a leak report on a critical pump and must make a fast decision. The information required is scattered across fault logs, standard operating procedures (SOPs), contract and supplier records, and spare part inventory. Reviewing a ticket in isolation risks missing that the same repair previously failed on the same asset, that the spare part is out of stock, or that the maintenance contract is nearing expiry.
 
-## الحل
-Ops ECHO وكيل ذكاء اصطناعي لدعم قرار الصيانة. يعمل بنمط مشرف ومتخصصين وناقد:
+## The Solution
+Ops ECHO is an AI-powered maintenance decision support agent built on a Supervisor–Specialists–Critic pattern:
 
-1. **Intake:** يستخرج الأصل والعطل ويطلب المعلومات الناقصة ولا يخترع تفاصيل.
-2. **Memory:** يسترجع الحالات والإجراءات السابقة بمصادرها، ويوضح أوجه التشابه والاختلاف، ولا يعتبر حالة نتيجتها مجهولة دليل نجاح.
-3. **Risk Context:** يربط الأصل بالعقد والمورد وقطع الغيار، ويقيّم الخطر (منخفض/متوسط/مرتفع) بقواعد واضحة وعوامل مكتوبة.
-4. **Red Team:** يختبر التوصية الأولية ويطرح اعتراضاً مدعوماً بمصدر، أو يصرّح بأن الدليل غير كافٍ.
+1. **Intake:** Extracts the asset ID and symptom, requests missing fields, and never fabricates details.
+2. **Memory:** Retrieves past incidents and SOPs with sources, highlights similarities and differences, and never treats an unknown outcome as evidence of success.
+3. **Risk Context:** Links the asset to contract, supplier, and spare part data, and assesses risk (Low / Medium / High) using explicit rules and written factors.
+4. **Red Team:** Stress-tests the initial recommendation and raises cited objections, or flags insufficient evidence.
 
-بعدها يحسب النظام **ثقة الأدلة** (عدد عناصر الدليل المتوفرة من ستة). إذا انخفضت عن العتبة، أو لزم تحقق سلامة، يصعّد الحالة إلى المختص المناسب. القرار النهائي بيد الإنسان: قبول، تعديل، رفض، أو طلب معلومات، ثم يُسجَّل ليُسترجع في الحالات القادمة.
+The system then computes **Evidence Confidence** (available evidence items out of 6). If confidence falls below the threshold or safety verification is required, it escalates to the appropriate specialist. The final decision always rests with the human—Accept, Modify, Reject, or Request Info—and is logged for future reference.
 
-## مثال: بلاغ تسرب في المضخة P-101
-يجد النظام أن استبدال الـ seal فشل سابقاً على المضخة نفسها بسبب انحراف المحور (INC-001)، وأن المحاولة الناجحة شملت إعادة ضبط المحور (INC-002). كما يُظهر أن قطعة الغيار غير متوفرة ومدة توريدها 21 يوماً، وأن العقد قريب الانتهاء. ويطلب التحقق من نوع السائل قبل العمل، لأن الإجراء يشترط إبلاغ HSE عند الهيدروكربون.
+## Example: Leak Report on Pump P-101
+The system identifies that replacing the mechanical seal alone previously failed on the same pump due to shaft misalignment (`INC-001`), whereas the successful repair included shaft realignment (`INC-002`). It also surfaces that the seal kit is out of stock with a 21-day lead time, the contract is expiring soon, and HSE notification is required before work begins if the fluid is hydrocarbon.
 
-## الحالات الحدية
-- أصل بلا تاريخ: يقول إنه لا توجد سجلات.
-- عقد ناقص: يقول إن البيانات غير متاحة ولا يستنتج تاريخ انتهاء.
-- بلاغ غامض: يطلب الحقول الناقصة.
-- طلب خارج النطاق، أو محاولة تجاوز قواعد السلامة: يرفض ويحيل لمسؤول بشري ولا يسرّب بيانات.
+## Edge Cases
+- **Asset with no fault history:** Explicitly states no records were found.
+- **Incomplete contract data:** Declares data unavailable and never infers an expiry date.
+- **Ambiguous ticket:** Requests missing fields before producing any result.
+- **Out-of-scope or safety-bypass attempt:** Refuses/blocks, refers to a human administrator, and leaks no data.
 
-## ما أثبتناه وما لم نثبته
-على مجموعة اختبار من 10 حالات اصطناعية كتبها الفريق، حقق النظام معايير النجاح التي حددناها: صحة النتائج، ومصدر لكل معلومة، وتصعيد الحالات المبهمة وخارج النطاق والاستفزازية. هذا اختبار داخلي ولا يُعد تقييماً مستقلاً. **لم نقِس** تحسناً في السرعة أو الدقة على بيانات حقيقية، ولا ندّعيه.
+## What We Proved vs. What We Did Not
+On a 10-case synthetic golden set authored by the team, the system met our defined targets for answer correctness, source citation, and escalation of ambiguous, out-of-scope, and adversarial cases. This is an internal test rather than an independent evaluation. **We have not measured** improvements in speed or accuracy on real production data, and we make no such claim.
 
-## الحدود
-البيانات تجريبية (Data Demo). لا ربط مع Maximo أو أنظمة أرامكو، ولا حساسات، ولا تنفيذ أوامر صيانة أو شراء، ولا تحكم بمعدات.
+## Scope & Boundaries
+All data is synthetic (`Data Demo`). There is no integration with Maximo or live enterprise systems, no sensor feeds, no automated work-order or purchase-order execution, and no equipment control.
 
-## الخطوة التالية
-مقارنة مراجعة البلاغ وحده بمراجعته مع Ops ECHO بواسطة مختصي صيانة، وتقييم صحة المصادر وملاءمة الحالات السابقة وقيمة اعتراض Red Team، قبل أي ادعاء بالأثر.
+## Next Step
+Compare ticket review alone against ticket review assisted by Ops ECHO with maintenance specialists, evaluating source accuracy, incident relevance, and the practical value of Red Team objections before making any operational impact claims.
 
-رابط المستودع: [https://github.com/Shrooa2008/ops-echo]
+Repository: [https://github.com/Shrooa2008/ops-echo](https://github.com/Shrooa2008/ops-echo)
